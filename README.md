@@ -5,6 +5,29 @@
 
 A library for Laravel that provides a structured way to handle business logic using specialized classes (Logics) injected into controllers. This approach helps keep controllers thin and promotes code reuse and testability.
 
+## Table of Contents
+
+- [Installation](#installation)
+- [AI Agent Skills](#ai-agent-skills)
+  - [Available Skills](#available-skills)
+  - [How to use them](#how-to-use-them)
+- [Core Concept: Logics](#core-concept-logics)
+  - [Base Logic Class](#base-logic-class)
+  - [How a Logic Executes](#how-a-logic-executes)
+  - [Logic Class Map](#logic-class-map)
+- [Specialized Logics](#specialized-logics)
+  - [1. IndexLogic](#1-indexlogic)
+    - [Ordering](#ordering)
+  - [2. StoreLogic](#2-storelogic)
+  - [3. ShowLogic](#3-showlogic)
+  - [4. UpdateLogic](#4-updatelogic)
+  - [5. DeleteLogic](#5-deletelogic)
+- [Flow: Automated Logic Execution](#flow-automated-logic-execution)
+  - [Flow Request Lifecycle](#flow-request-lifecycle)
+- [Benefits](#benefits)
+- [Testing](#testing)
+- [License](#license)
+
 ## Installation
 
 You can install the package via composer:
@@ -71,6 +94,123 @@ class CustomActionLogic extends Logic {
     }
 }
 ```
+
+### How a Logic Executes
+
+`run()` is declared by each concrete Logic. Most implementations simply delegate to `logic()`, which owns the pipeline. `lazyRun()` executes the same pipeline but returns the Logic instance instead of a response, so the caller can inspect `getResponse()` and the recorded error afterwards.
+
+```mermaid
+flowchart TD
+    A["Controller → run(data)"] --> B["logic(input)"]
+    B --> C["ErrorContainer::resetErrors()<br/>store input"]
+    C --> D{"initializer()"}
+    D -->|false| ERR{"shouldResponse?<br/>(lazyRun)"}
+    D -->|true| E{"before()"}
+    E -->|false| ERR
+    E -->|true| F{"validations() callables"}
+    F -->|false| ERR
+    F -->|true| G["action()"]
+    G --> H{"hasErrors()?"}
+    H -->|yes| ERR
+    H -->|no| I{"after()"}
+    I -->|false| ERR
+    I -->|true| J{"shouldResponse?<br/>(lazyRun)"}
+    J -->|yes| K["return $this"]
+    J -->|no| L["response() → withResource()"]
+    ERR -->|yes| K
+    ERR -->|no| M["getError() → Response::error(...)"]
+    L --> N["JsonResponse / StreamedResponse"]
+    M --> N
+```
+
+Key details the diagram makes explicit:
+
+- `action()` returns `self` for readability, but `logic()` **ignores the return value**. Results are shared through the instance (`$this->response`, `$this->model`, ...).
+- `error()` (from the `CoreLogic` trait) records a message, optional data and an `Http` status in the static `ErrorContainer`, then returns `false`. That is why any `before()` or `after()` can abort with `return $this->error(...)`.
+- `validations()` returns callables; a single `false` aborts the pipeline before `action()` runs.
+- When an error exists, `getError()` returns `Response::error(...)`. In `lazyRun()` it returns the Logic instead, so the caller can inspect the error without producing a response.
+- `ShowLogic`, `UpdateLogic` and `DeleteLogic` add the `ValidateNotFound` trait, whose `initializer()` resolves the record with `makeQuery()->first()` and returns `404` when it does not exist.
+
+### Logic Class Map
+
+```mermaid
+classDiagram
+    class Logic {
+        <<abstract>>
+        #Data input
+        #Collection response
+        +Model model
+        +lazyRun(Data) self
+        #logic(Data) JsonResponse
+        #initializer() bool
+        #before()* bool
+        #validations() array
+        #action()* Logic
+        #after()* bool
+        #response() JsonResponse
+        #withResource() mixed
+    }
+
+    class CoreLogic {
+        <<trait>>
+        +error(string, array, Http) false
+    }
+
+    class ValidateNotFound {
+        <<trait>>
+        #makeQuery() Builder
+    }
+
+    class IndexLogic {
+        +action() self
+        +makeQuery() Builder
+        +runQueryFilters(array) Builder
+        +runQueryWithSearch(string) Builder
+        +runQueryWithOrder(Builder, string, string) Builder
+    }
+
+    class StoreLogic {
+        +action() self
+    }
+
+    class ShowLogic {
+        +action() self
+        +makeQuery() Builder
+    }
+
+    class UpdateLogic {
+        +action() Logic
+        +makeQuery() Builder
+    }
+
+    class DeleteLogic {
+        +action() Logic
+        +makeQuery() Builder
+    }
+
+    Logic <|-- IndexLogic
+    Logic <|-- StoreLogic
+    Logic <|-- ShowLogic
+    Logic <|-- UpdateLogic
+    Logic <|-- DeleteLogic
+
+    Logic ..> CoreLogic : uses
+    ShowLogic ..> ValidateNotFound : uses
+    UpdateLogic ..> ValidateNotFound : uses
+    DeleteLogic ..> ValidateNotFound : uses
+```
+
+What each specialization changes:
+
+| Logic | `initializer()` | `action()` | Default response |
+|---|---|---|---|
+| `IndexLogic` | — | Builds the query, applies filters/search/order, paginates | `206` data table |
+| `StoreLogic` | — | `fill($input)->save()` | `201` |
+| `ShowLogic` | `ValidateNotFound` resolves the record or `404` | Collects the model | `200` |
+| `UpdateLogic` | `ValidateNotFound` resolves the record or `404` | `fill($input)->save()` | `200` |
+| `DeleteLogic` | `ValidateNotFound` resolves the record or `404` | Collects, then `delete()` | `204` |
+
+The `Flow*LogicBase` classes reuse these five classes and add dynamic model resolution plus authorization; that lifecycle is shown in the next section.
 
 ## Specialized Logics
 
@@ -158,6 +298,51 @@ Example components of Flow:
 -   `FlowDeleteLogicBase`: Base for automated deletion.
 
 > **Security note (breaking change):** Flow model authorization is deny-by-default. Models must be declared in `publicModels()` to be publicly accessible; every other model must be mapped in `isAllow()` to an action checked against the authenticated user. Models that are neither public nor mapped now return `403` instead of running without authorization. Configure `allowedModels()`, `publicModels()` and `isAllow()` accordingly.
+
+### Flow Request Lifecycle
+
+Flow replaces the model fixed in the constructor with the `{model}` route parameter. The route key is resolved through `allowedModels()`, and authorization is deny-by-default: a model must be listed in `publicModels()` or mapped in `isAllow()`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client
+    participant T as TransactionMiddleware
+    participant C as Controller
+    participant L as Flow*Logic
+    participant F as FlowLogic + auth traits
+    participant M as Eloquent Model
+
+    Client->>T: HTTP request
+    T->>T: beginTransaction()
+    Note right of T: skipped for GET requests
+    T->>C: next(request)
+    C->>L: run(input)
+    L->>L: read model key
+    L->>F: validIsAllowModel()
+    Note over F: key not in allowedModels() → 404
+    F-->>L: model allowed
+    L->>F: validateAction()
+    Note over F: key in publicModels() → allowed<br/>key in isAllow() + user belongsToAction() → allowed<br/>otherwise → 403
+    F-->>L: authorized
+    L->>M: new Model() / validateAndCreate(input)
+    L->>L: logic(input) pipeline
+    L->>F: withResource()
+    F-->>L: Resource or Resource::collection()
+    L-->>C: JsonResponse
+    C-->>T: response
+    alt status >= 400
+        T-->>Client: rollBack() + response
+    else status < 400
+        T-->>Client: commit() + response
+    end
+```
+
+Notes:
+
+- `FlowIndexLogicBase`, `FlowShowLogicBase` and `FlowDeleteLogicBase` use `WithoutValidate`, whose `initializer()` performs the checks after the model key is read from the input.
+- `FlowStoreLogicBase` and `FlowUpdateLogicBase` use `WithValidates`, whose `run()` performs the checks first and then builds the Data object with `validates()[modelKey]::validateAndCreate(...)`.
+- `FlowLogic::withResource()` maps the route key to the Resource returned by `resources()`; unmapped keys fall back to the raw response collection.
 
 ## Benefits
 -   **Structured Code**: Clearly defined execution steps (`before`, `action`, `after`).

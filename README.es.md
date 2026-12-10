@@ -5,6 +5,29 @@
 
 Una librería para Laravel que proporciona una forma estructurada de manejar la lógica de negocio mediante clases especializadas (Logics) inyectadas en los controladores. Este enfoque ayuda a mantener los controladores delgados y promueve la reutilización del código y la capacidad de prueba.
 
+## Índice
+
+- [Instalación](#instalación)
+- [Skills para Agentes de IA](#skills-para-agentes-de-ia)
+  - [Skills Disponibles](#skills-disponibles)
+  - [Cómo usarlos](#cómo-usarlos)
+- [Concepto Principal: Logics](#concepto-principal-logics)
+  - [Clase Logic Base](#clase-logic-base)
+  - [Cómo se ejecuta un Logic](#cómo-se-ejecuta-un-logic)
+  - [Mapa de clases de Logic](#mapa-de-clases-de-logic)
+- [Logics Especializados](#logics-especializados)
+  - [1. IndexLogic](#1-indexlogic)
+    - [Ordenamiento](#ordenamiento)
+  - [2. StoreLogic](#2-storelogic)
+  - [3. ShowLogic](#3-showlogic)
+  - [4. UpdateLogic](#4-updatelogic)
+  - [5. DeleteLogic](#5-deletelogic)
+- [Flow: Ejecución de Logics Automatizada](#flow-ejecución-de-logics-automatizada)
+  - [Ciclo de vida de una petición Flow](#ciclo-de-vida-de-una-petición-flow)
+- [Beneficios](#beneficios)
+- [Pruebas (Testing)](#pruebas-testing)
+- [Licencia](#licencia)
+
 ## Instalación
 
 Puedes instalar el paquete vía composer:
@@ -71,6 +94,123 @@ class CustomActionLogic extends Logic {
     }
 }
 ```
+
+### Cómo se ejecuta un Logic
+
+`run()` se declara en cada Logic concreto. La mayoría de las implementaciones simplemente delegan en `logic()`, que es el dueño del pipeline. `lazyRun()` ejecuta el mismo pipeline pero devuelve la instancia del Logic en lugar de una respuesta, para que quien lo invoca pueda inspeccionar `getResponse()` y el error registrado después.
+
+```mermaid
+flowchart TD
+    A["Controller → run(data)"] --> B["logic(input)"]
+    B --> C["ErrorContainer::resetErrors()<br/>guardar input"]
+    C --> D{"initializer()"}
+    D -->|false| ERR{"¿shouldResponse?<br/>(lazyRun)"}
+    D -->|true| E{"before()"}
+    E -->|false| ERR
+    E -->|true| F{"validations() callables"}
+    F -->|false| ERR
+    F -->|true| G["action()"]
+    G --> H{"¿hasErrors()?"}
+    H -->|sí| ERR
+    H -->|no| I{"after()"}
+    I -->|false| ERR
+    I -->|true| J{"¿shouldResponse?<br/>(lazyRun)"}
+    J -->|sí| K["return $this"]
+    J -->|no| L["response() → withResource()"]
+    ERR -->|sí| K
+    ERR -->|no| M["getError() → Response::error(...)"]
+    L --> N["JsonResponse / StreamedResponse"]
+    M --> N
+```
+
+Detalles que el diagrama deja explícitos:
+
+- `action()` devuelve `self` por legibilidad, pero `logic()` **ignora el valor de retorno**. Los resultados se comparten a través de la instancia (`$this->response`, `$this->model`, etc.).
+- `error()` (del trait `CoreLogic`) registra un mensaje, datos opcionales y un estado `Http` en el `ErrorContainer` estático, y devuelve `false`. Por eso cualquier `before()` o `after()` puede abortar con `return $this->error(...)`.
+- `validations()` devuelve callables; un solo `false` aborta el pipeline antes de que se ejecute `action()`.
+- Cuando existe un error, `getError()` devuelve `Response::error(...)`. En `lazyRun()` devuelve el Logic, para que quien lo invoca pueda inspeccionar el error sin producir una respuesta.
+- `ShowLogic`, `UpdateLogic` y `DeleteLogic` agregan el trait `ValidateNotFound`, cuyo `initializer()` resuelve el registro con `makeQuery()->first()` y devuelve `404` cuando no existe.
+
+### Mapa de clases de Logic
+
+```mermaid
+classDiagram
+    class Logic {
+        <<abstract>>
+        #Data input
+        #Collection response
+        +Model model
+        +lazyRun(Data) self
+        #logic(Data) JsonResponse
+        #initializer() bool
+        #before()* bool
+        #validations() array
+        #action()* Logic
+        #after()* bool
+        #response() JsonResponse
+        #withResource() mixed
+    }
+
+    class CoreLogic {
+        <<trait>>
+        +error(string, array, Http) false
+    }
+
+    class ValidateNotFound {
+        <<trait>>
+        #makeQuery() Builder
+    }
+
+    class IndexLogic {
+        +action() self
+        +makeQuery() Builder
+        +runQueryFilters(array) Builder
+        +runQueryWithSearch(string) Builder
+        +runQueryWithOrder(Builder, string, string) Builder
+    }
+
+    class StoreLogic {
+        +action() self
+    }
+
+    class ShowLogic {
+        +action() self
+        +makeQuery() Builder
+    }
+
+    class UpdateLogic {
+        +action() Logic
+        +makeQuery() Builder
+    }
+
+    class DeleteLogic {
+        +action() Logic
+        +makeQuery() Builder
+    }
+
+    Logic <|-- IndexLogic
+    Logic <|-- StoreLogic
+    Logic <|-- ShowLogic
+    Logic <|-- UpdateLogic
+    Logic <|-- DeleteLogic
+
+    Logic ..> CoreLogic : usa
+    ShowLogic ..> ValidateNotFound : usa
+    UpdateLogic ..> ValidateNotFound : usa
+    DeleteLogic ..> ValidateNotFound : usa
+```
+
+Qué cambia cada especialización:
+
+| Logic | `initializer()` | `action()` | Respuesta por defecto |
+|---|---|---|---|
+| `IndexLogic` | — | Construye la query, aplica filtros/búsqueda/orden y pagina | `206` data table |
+| `StoreLogic` | — | `fill($input)->save()` | `201` |
+| `ShowLogic` | `ValidateNotFound` resuelve el registro o `404` | Recolecta el modelo | `200` |
+| `UpdateLogic` | `ValidateNotFound` resuelve el registro o `404` | `fill($input)->save()` | `200` |
+| `DeleteLogic` | `ValidateNotFound` resuelve el registro o `404` | Recolecta y luego `delete()` | `204` |
+
+Las clases `Flow*LogicBase` reutilizan estos cinco Logics y agregan resolución dinámica de modelos y autorización; ese ciclo de vida se muestra en la siguiente sección.
 
 ## Logics Especializados
 
@@ -158,6 +298,51 @@ Componentes de ejemplo de Flow:
 -   `FlowDeleteLogicBase`: Base para eliminación automatizada.
 
 > **Nota de seguridad (cambio incompatible):** La autorización de modelos en Flow es deny-by-default. Los modelos deben declararse en `publicModels()` para ser públicos; cualquier otro modelo debe mapearse en `isAllow()` a una acción que se valida contra el usuario autenticado. Los modelos que no son públicos ni están mapeados ahora devuelven `403` en lugar de ejecutarse sin autorización. Configura `allowedModels()`, `publicModels()` e `isAllow()` en consecuencia.
+
+### Ciclo de vida de una petición Flow
+
+Flow reemplaza el modelo fijado en el constructor por el parámetro de ruta `{model}`. La clave de ruta se resuelve mediante `allowedModels()`, y la autorización es deny-by-default: el modelo debe estar en `publicModels()` o mapeado en `isAllow()`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client
+    participant T as TransactionMiddleware
+    participant C as Controller
+    participant L as Flow*Logic
+    participant F as FlowLogic + traits de autorización
+    participant M as Modelo Eloquent
+
+    Client->>T: petición HTTP
+    T->>T: beginTransaction()
+    Note right of T: se omite en peticiones GET
+    T->>C: next(request)
+    C->>L: run(input)
+    L->>L: leer clave del modelo
+    L->>F: validIsAllowModel()
+    Note over F: clave no está en allowedModels() → 404
+    F-->>L: modelo permitido
+    L->>F: validateAction()
+    Note over F: clave en publicModels() → permitido<br/>clave en isAllow() + usuario belongsToAction() → permitido<br/>en otro caso → 403
+    F-->>L: autorizado
+    L->>M: new Model() / validateAndCreate(input)
+    L->>L: pipeline logic(input)
+    L->>F: withResource()
+    F-->>L: Resource o Resource::collection()
+    L-->>C: JsonResponse
+    C-->>T: response
+    alt status >= 400
+        T-->>Client: rollBack() + response
+    else status < 400
+        T-->>Client: commit() + response
+    end
+```
+
+Notas:
+
+- `FlowIndexLogicBase`, `FlowShowLogicBase` y `FlowDeleteLogicBase` usan `WithoutValidate`, cuyo `initializer()` hace las validaciones después de leer la clave del modelo desde el input.
+- `FlowStoreLogicBase` y `FlowUpdateLogicBase` usan `WithValidates`, cuyo `run()` hace las validaciones primero y luego construye el Data con `validates()[modelKey]::validateAndCreate(...)`.
+- `FlowLogic::withResource()` mapea la clave de ruta al Resource devuelto por `resources()`; las claves no mapeadas usan la colección de respuesta sin transformar.
 
 ## Beneficios
 -   **Código Estructurado**: Pasos de ejecución claramente definidos (`before`, `action`, `after`).
