@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Response;
 use Spatie\LaravelData\Data;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+/**
+ * @extends Logic<JsonResponse|StreamedResponse>
+ */
 abstract class ShowLogic extends Logic
 {
     use ValidateNotFound;

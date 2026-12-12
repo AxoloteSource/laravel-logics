@@ -11,6 +11,9 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Response;
 use Spatie\LaravelData\Data;
 
+/**
+ * @extends Logic<JsonResponse>
+ */
 abstract class IndexLogic extends Logic
 {
     protected Builder $queryBuilder;
