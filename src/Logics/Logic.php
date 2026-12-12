@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Response;
 use Spatie\LaravelData\Data;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+/**
+ * @template TResponse of JsonResponse|StreamedResponse = JsonResponse
+ */
 abstract class Logic
 {
     use CoreLogic;
@@ -22,7 +25,7 @@ abstract class Logic
 
     public Model $model;
 
-    private bool $shouldResponse = false;
+    private bool $aborted = false;
 
     abstract protected function action(): Logic;
 
@@ -60,31 +63,46 @@ abstract class Logic
         return $this->response;
     }
 
-    final public function lazyRun(Data $input): self
+    /**
+     * Run the logic pipeline without building a response.
+     */
+    final public function lazyRun(Data $input): static
     {
         $outerError = ErrorContainer::$error;
 
-        $this->shouldResponse = true;
-
-        $result = $this->logic($input);
+        $this->pipeline($input);
 
         ErrorContainer::$error = $outerError !== [] ? $outerError : ErrorContainer::$error;
 
-        return $result;
+        return $this;
     }
 
-    final protected function logic(Data $input): JsonResponse|StreamedResponse|self
+    /**
+     * @return TResponse
+     */
+    final protected function logic(Data $input): JsonResponse|StreamedResponse
+    {
+        $this->pipeline($input);
+
+        /** @var TResponse $response */
+        $response = $this->aborted
+            ? $this->errorResponse()
+            : $this->response();
+
+        return $response;
+    }
+
+    private function pipeline(Data $input): void
     {
         ErrorContainer::resetErrors();
 
+        $this->aborted = false;
         $this->input = $input;
 
-        if (! $this->initializer()) {
-            return $this->getError();
-        }
+        if (! $this->initializer() || ! $this->before()) {
+            $this->aborted = true;
 
-        if (! $this->before()) {
-            return $this->getError();
+            return;
         }
 
         foreach ($this->validations() as $validation) {
@@ -93,33 +111,26 @@ abstract class Logic
             }
 
             if (! call_user_func($validation)) {
-                return $this->getError();
+                $this->aborted = true;
+
+                return;
             }
         }
 
         $this->action();
 
-        if ($this->hasErrors()) {
-            return $this->getError();
+        if ($this->hasErrors() || ! $this->after()) {
+            $this->aborted = true;
         }
-
-        if (! $this->after()) {
-            return $this->getError();
-        }
-
-        if ($this->shouldResponse) {
-            return $this;
-        }
-
-        return $this->response();
     }
 
-    protected function getError(): JsonResponse|self
+    protected function getError(): JsonResponse
     {
-        if ($this->shouldResponse) {
-            return $this;
-        }
+        return $this->errorResponse();
+    }
 
+    private function errorResponse(): JsonResponse
+    {
         if (! $this->hasErrors()) {
             return Response::error();
         }

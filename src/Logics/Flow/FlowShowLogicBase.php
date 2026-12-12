@@ -9,6 +9,7 @@ use AxoloteSource\Logics\Logics\Flow\Traits\WithoutValidate;
 use AxoloteSource\Logics\Logics\ShowLogic;
 use Illuminate\Http\JsonResponse;
 use Spatie\LaravelData\Data;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 abstract class FlowShowLogicBase extends ShowLogic
 {
@@ -16,7 +17,7 @@ abstract class FlowShowLogicBase extends ShowLogic
 
     protected Data|FlowByIdData $input;
 
-    public function run(Data|FlowByIdData $input): JsonResponse
+    public function run(Data|FlowByIdData $input): JsonResponse|StreamedResponse
     {
         return parent::logic($input);
     }

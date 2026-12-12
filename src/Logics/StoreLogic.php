@@ -8,6 +8,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Response;
 use Spatie\LaravelData\Data;
 
+/**
+ * @extends Logic<JsonResponse>
+ */
 abstract class StoreLogic extends Logic
 {
     public function __construct(?Model $model = null)

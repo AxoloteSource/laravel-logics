@@ -97,38 +97,41 @@ class CustomActionLogic extends Logic {
 
 ### Cómo se ejecuta un Logic
 
-`run()` se declara en cada Logic concreto. La mayoría de las implementaciones simplemente delegan en `logic()`, que es el dueño del pipeline. `lazyRun()` ejecuta el mismo pipeline pero devuelve la instancia del Logic en lugar de una respuesta, para que quien lo invoca pueda inspeccionar `getResponse()` y el error registrado después.
+`run()` se declara en cada Logic concreto. La mayoría de las implementaciones simplemente delegan en `logic()`, que ejecuta el pipeline y construye la respuesta. `lazyRun()` ejecuta el mismo pipeline pero devuelve la instancia del Logic en lugar de una respuesta, para que quien lo invoca pueda inspeccionar los datos de la respuesta y el error registrado después.
 
 ```mermaid
 flowchart TD
     A["Controller → run(data)"] --> B["logic(input)"]
-    B --> C["ErrorContainer::resetErrors()<br/>guardar input"]
+    LZ["lazyRun(data)"] --> P["pipeline(input)"]
+    B --> P
+    P --> C["ErrorContainer::resetErrors()<br/>aborted = false · guardar input"]
     C --> D{"initializer()"}
-    D -->|false| ERR{"¿shouldResponse?<br/>(lazyRun)"}
+    D -->|false| AB["aborted = true"]
     D -->|true| E{"before()"}
-    E -->|false| ERR
+    E -->|false| AB
     E -->|true| F{"validations() callables"}
-    F -->|false| ERR
+    F -->|false| AB
     F -->|true| G["action()"]
     G --> H{"¿hasErrors()?"}
-    H -->|sí| ERR
+    H -->|sí| AB
     H -->|no| I{"after()"}
-    I -->|false| ERR
-    I -->|true| J{"¿shouldResponse?<br/>(lazyRun)"}
-    J -->|sí| K["return $this"]
-    J -->|no| L["response() → withResource()"]
-    ERR -->|sí| K
-    ERR -->|no| M["getError() → Response::error(...)"]
+    I -->|false| AB
+    I -->|true| Z["termina pipeline"]
+    AB --> Z
+    Z -->|"lazyRun()"| K["return $this"]
+    Z -->|"logic() · abortado"| M["getError() → Response::error(...)"]
+    Z -->|"logic() · sin errores"| L["response() → withResource()"]
     L --> N["JsonResponse / StreamedResponse"]
     M --> N
 ```
 
 Detalles que el diagrama deja explícitos:
 
-- `action()` devuelve `self` por legibilidad, pero `logic()` **ignora el valor de retorno**. Los resultados se comparten a través de la instancia (`$this->response`, `$this->model`, etc.).
+- El pipeline es compartido: `logic()` y `lazyRun()` llaman a `pipeline()`. Solo `logic()` convierte el resultado en respuesta.
+- `action()` devuelve `self` por legibilidad, pero el pipeline **ignora el valor de retorno**. Los resultados se comparten a través de la instancia (`$this->response`, `$this->model`, etc.).
 - `error()` (del trait `CoreLogic`) registra un mensaje, datos opcionales y un estado `Http` en el `ErrorContainer` estático, y devuelve `false`. Por eso cualquier `before()` o `after()` puede abortar con `return $this->error(...)`.
 - `validations()` devuelve callables; un solo `false` aborta el pipeline antes de que se ejecute `action()`.
-- Cuando existe un error, `getError()` devuelve `Response::error(...)`. En `lazyRun()` devuelve el Logic, para que quien lo invoca pueda inspeccionar el error sin producir una respuesta.
+- Cuando el pipeline aborta, `logic()` devuelve `Response::error(...)` mediante `getError()`. `lazyRun()` nunca construye una respuesta: devuelve el Logic para que quien lo invoca pueda inspeccionar el error sin producir una.
 - `ShowLogic`, `UpdateLogic` y `DeleteLogic` agregan el trait `ValidateNotFound`, cuyo `initializer()` resuelve el registro con `makeQuery()->first()` y devuelve `404` cuando no existe.
 
 ### Mapa de clases de Logic
@@ -140,8 +143,9 @@ classDiagram
         #Data input
         #Collection response
         +Model model
-        +lazyRun(Data) self
-        #logic(Data) JsonResponse
+        +lazyRun(Data) static
+        #logic(Data) JsonResponse|StreamedResponse
+        #getError() JsonResponse
         #initializer() bool
         #before()* bool
         #validations() array
