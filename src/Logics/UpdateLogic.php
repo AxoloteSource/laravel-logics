@@ -10,9 +10,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Spatie\LaravelData\Data;
 
-/**
- * @extends Logic<JsonResponse>
- */
 abstract class UpdateLogic extends Logic
 {
     use CoreLogic, ValidateNotFound;
