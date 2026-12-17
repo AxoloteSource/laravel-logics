@@ -48,7 +48,19 @@ abstract class UpdateLogic extends Logic
 
     protected function makeQuery(): Builder
     {
-        return $this->model->newQuery()
+        $query = $this->model->newQuery()
             ->where('id', $this->input->id);
+
+        $relations = $this->with();
+
+        return $relations !== [] ? $query->with($relations) : $query;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function with(): array
+    {
+        return [];
     }
 }
