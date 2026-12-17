@@ -58,6 +58,14 @@ abstract class Logic
         return $this->response;
     }
 
+    /**
+     * @return array<int, string>
+     */
+    protected function with(): array
+    {
+        return [];
+    }
+
     protected function withResource(): mixed
     {
         return $this->response;

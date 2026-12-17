@@ -48,14 +48,6 @@ abstract class StoreLogic extends Logic
         return true;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    protected function with(): array
-    {
-        return [];
-    }
-
     protected function response(): JsonResponse
     {
         return Response::success(

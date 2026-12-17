@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Response;
+use ReflectionMethod;
 use Spatie\LaravelData\Data;
 
 /**
@@ -129,7 +130,7 @@ abstract class IndexLogic extends Logic
             }
         }
 
-        $this->queryBuilder->with($this->withRelations());
+        $this->queryBuilder->with($this->resolveWithRelations());
 
         if ($this->withPagination) {
             $this->pagination = $this->queryBuilder->paginate($limit, ['*'], 'page', $page);
@@ -391,9 +392,35 @@ abstract class IndexLogic extends Logic
         return [];
     }
 
+    /**
+     * @deprecated Use with() instead.
+     *
+     * @return array<int, string>
+     */
     protected function withRelations(): array
     {
         return [];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function resolveWithRelations(): array
+    {
+        $relations = $this->with();
+
+        $method = new ReflectionMethod($this, 'withRelations');
+
+        if ($method->getDeclaringClass()->getName() !== self::class) {
+            trigger_error(
+                sprintf('%s::withRelations() is deprecated; use with() instead.', static::class),
+                E_USER_DEPRECATED
+            );
+
+            $relations = array_merge($this->withRelations(), $relations);
+        }
+
+        return array_values(array_unique($relations));
     }
 
     /**

@@ -58,11 +58,6 @@ abstract class ShowLogic extends Logic
         return $relations !== [] ? $query->with($relations) : $query;
     }
 
-    protected function with(): array
-    {
-        return [];
-    }
-
     protected function response(): JsonResponse|StreamedResponse
     {
         if (is_null($this->response)) {

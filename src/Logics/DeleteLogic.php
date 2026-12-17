@@ -47,12 +47,13 @@ abstract class DeleteLogic extends Logic
 
     protected function makeQuery(): Builder
     {
-        if (method_exists($this->model, 'scopeRemove') || method_exists($this->model, 'remove')) {
-            return $this->model->remove();
-        }
+        $query = (method_exists($this->model, 'scopeRemove') || method_exists($this->model, 'remove'))
+            ? $this->model->remove()
+            : $this->model->newQuery()->where('id', $this->input->id);
 
-        return $this->model->newQuery()
-            ->where('id', $this->input->id);
+        $relations = $this->with();
+
+        return $relations !== [] ? $query->with($relations) : $query;
     }
 
     protected function response(): JsonResponse
