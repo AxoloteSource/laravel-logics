@@ -31,6 +31,13 @@ abstract class StoreLogic extends Logic
     public function action(): self
     {
         $this->model->fill($this->input->toArray())->save();
+
+        $relations = $this->with();
+
+        if ($relations !== []) {
+            $this->model->load($relations);
+        }
+
         $this->response = collect($this->model->toArray());
 
         return $this;
@@ -39,6 +46,14 @@ abstract class StoreLogic extends Logic
     protected function after(): bool
     {
         return true;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function with(): array
+    {
+        return [];
     }
 
     protected function response(): JsonResponse
