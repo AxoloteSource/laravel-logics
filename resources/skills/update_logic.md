@@ -75,7 +75,30 @@ public function action(): self
 
 > **IMPORTANT**: Do NOT override the `action()` method when extending `UpdateLogic`. The base class already handles filling and saving the model. Override `after()` for side effects (e.g., logging, notifications). Only override `action()` when extending the base `Logic` class directly.
 
-#### 5. Initializing values to update in `before()`
+#### 5. Eager Loading with `with()`
+
+By default, `UpdateLogic::makeQuery()` finds the model by `$this->input->id` and applies the relations declared in `with()`. Declare eager-loaded relations in `with()` instead of calling `$this->model->load(...)` in `withResource()` or overriding `makeQuery()` just to call `with(...)`:
+
+```php
+/**
+ * @return array<int, string>
+ */
+protected function with(): array
+{
+    return ['roles', 'profile'];
+}
+```
+
+Override `makeQuery()` only when you need custom constraints, locks, or base query logic. If you override it, call `parent::makeQuery()` so the relations declared in `with()` are preserved:
+
+```php
+protected function makeQuery(): Builder
+{
+    return parent::makeQuery()->lockForUpdate();
+}
+```
+
+#### 6. Initializing values to update in `before()`
 
 `UpdateLogic::action()` persists `$this->input->toArray()`. Any value that is normalized or calculated by the logic (dates, totals, amounts, statuses, IDs, concatenated notes, etc.) must be initialized on `$this->input->...` inside `before()`, just like in `StoreLogic`. **Do not assign business, normalized or calculated fields directly to `$this->model` in `before()`**; the base `action()` fills the model from `$this->input->toArray()`, so direct model assignments can be overwritten or leave the model and input out of sync.
 
@@ -119,7 +142,7 @@ $this->input->paid_at = $statusId === PaymentStatus::Paid->id()
 
 The base `action()` will fill and save the model with those values.
 
-#### 6. Post-Action Logic with `after()`
+#### 7. Post-Action Logic with `after()`
 
 Executed after the model has been updated in the database. Useful for side effects or logging.
 
@@ -133,7 +156,7 @@ protected function after(): bool
 }
 ```
 
-#### 7. Response Transformation with `withResource()`
+#### 8. Response Transformation with `withResource()`
 
 Allows transforming the updated model before sending it to the final response.
 
@@ -172,6 +195,11 @@ class UserUpdateLogic extends UpdateLogic
         }
 
         return true;
+    }
+
+    protected function with(): array
+    {
+        return ['roles', 'profile'];
     }
 
     protected function withResource(): mixed
