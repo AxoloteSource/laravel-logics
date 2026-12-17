@@ -67,7 +67,21 @@ public function action(): self
 
 Reserve `action()` overrides for genuinely custom persistence flows. Do not override it just to assign or calculate fields; prepare those values on `$this->input` in `before()`.
 
-#### 5. Initializing values before saving in `before()`
+#### 5. Eager Loading with `with()`
+
+Declare eager-loaded relations in `with()` instead of calling `$this->model->load(...)` in `withResource()`. `StoreLogic::action()` saves the model and then loads the relations declared in `with()`:
+
+```php
+/**
+ * @return array<int, string>
+ */
+protected function with(): array
+{
+    return ['roles', 'profile'];
+}
+```
+
+#### 6. Initializing values before saving in `before()`
 
 `StoreLogic::action()` persists `$this->input->toArray()`. Any value that is normalized or calculated by the logic (dates, totals, amounts, statuses, IDs, references, creator, etc.) must be initialized on `$this->input->...` inside `before()`. **Do not assign those values directly to `$this->model` and do not override `action()` for this.**
 
@@ -125,7 +139,7 @@ $this->input->created_by = $this->resolveLocalUser()?->id;
 
 The base `action()` will fill and save the model with those values.
 
-#### 6. Post-Action Logic with `after()`
+#### 7. Post-Action Logic with `after()`
 
 Executed after the model has been saved to the database. Useful for side effects.
 
@@ -139,7 +153,7 @@ protected function after(): bool
 }
 ```
 
-#### 7. Response Transformation with `withResource()`
+#### 8. Response Transformation with `withResource()`
 
 Allows transforming the created model before sending it to the final response.
 
@@ -173,6 +187,11 @@ class UserStoreLogic extends StoreLogic
              return $this->error('Email already exists');
         }
         return true;
+    }
+
+    protected function with(): array
+    {
+        return ['roles', 'profile'];
     }
 
     protected function withResource(): mixed
