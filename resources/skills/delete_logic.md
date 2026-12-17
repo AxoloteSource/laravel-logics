@@ -65,6 +65,20 @@ protected function makeQuery(): Builder
 }
 ```
 
+#### Eager Loading with `with()`
+
+Declare eager-loaded relations in `with()` instead of calling `with(...)` inside `makeQuery()`. This is useful when `after()` or `withResource()` needs related records from the deleted model:
+
+```php
+/**
+ * @return array<int, string>
+ */
+protected function with(): array
+{
+    return ['roles', 'profile'];
+}
+```
+
 #### 5. Post-Action Logic with `after()`
 
 Executed after the record has been deleted from the database.

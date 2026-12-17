@@ -128,4 +128,40 @@ class DeleteLogicTest extends TestCase
         $this->assertTrue($logic->beforeCalled);
         $this->assertTrue($logic->afterCalled);
     }
+
+    public function test_delete_logic_eager_loads_relations_defined_in_with()
+    {
+        $input = new class extends Data
+        {
+            public int $id = 1;
+        };
+
+        $model = Mockery::mock(Model::class);
+        $queryBuilder = Mockery::mock(Builder::class);
+
+        $model->shouldReceive('newQuery')->andReturn($queryBuilder);
+        $queryBuilder->shouldReceive('where')->with('id', 1)->andReturnSelf();
+        $queryBuilder->shouldReceive('with')->with(['roles', 'profile'])->once()->andReturnSelf();
+        $queryBuilder->shouldReceive('first')->andReturn($model);
+
+        $model->shouldReceive('delete')->once()->andReturn(true);
+        $model->shouldReceive('toArray')->andReturn(['id' => 1]);
+
+        $logic = new class($model) extends DeleteLogic
+        {
+            public function run(Data $input): JsonResponse
+            {
+                return $this->logic($input);
+            }
+
+            protected function with(): array
+            {
+                return ['roles', 'profile'];
+            }
+        };
+
+        $response = $logic->run($input);
+
+        $this->assertEquals(204, $response->getStatusCode());
+    }
 }

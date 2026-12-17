@@ -1357,4 +1357,152 @@ class IndexLogicTest extends TestCase
             'qualified' => ['users.name'],
         ];
     }
+
+    public function test_index_logic_eager_loads_relations_defined_in_with()
+    {
+        $input = new class extends Data
+        {
+            public int $limit = 10;
+            public int $page = 1;
+        };
+
+        $model = Mockery::mock(Model::class);
+        $queryBuilder = Mockery::mock(Builder::class);
+        $pagination = Mockery::mock(LengthAwarePaginator::class);
+
+        $model->shouldReceive('newQuery')->andReturn($queryBuilder);
+        $queryBuilder->shouldReceive('with')->with(['roles', 'profile'])->once()->andReturnSelf();
+        $queryBuilder->shouldReceive('paginate')->andReturn($pagination);
+
+        $pagination->shouldReceive('getCollection')->andReturn(collect());
+        $pagination->shouldReceive('total')->andReturn(0);
+        $pagination->shouldReceive('perPage')->andReturn(10);
+        $pagination->shouldReceive('currentPage')->andReturn(1);
+
+        $logic = new class($model) extends IndexLogic
+        {
+            public function run(Data $input): JsonResponse
+            {
+                // @phpstan-ignore-next-line
+                return $this->logic($input);
+            }
+
+            protected function with(): array
+            {
+                return ['roles', 'profile'];
+            }
+        };
+
+        $response = $logic->run($input);
+
+        $this->assertEquals(200, $response->getStatusCode());
+    }
+
+    public function test_index_logic_supports_deprecated_with_relations()
+    {
+        $input = new class extends Data
+        {
+            public int $limit = 10;
+            public int $page = 1;
+        };
+
+        $model = Mockery::mock(Model::class);
+        $queryBuilder = Mockery::mock(Builder::class);
+        $pagination = Mockery::mock(LengthAwarePaginator::class);
+
+        $model->shouldReceive('newQuery')->andReturn($queryBuilder);
+        $queryBuilder->shouldReceive('with')->with(['roles'])->once()->andReturnSelf();
+        $queryBuilder->shouldReceive('paginate')->andReturn($pagination);
+
+        $pagination->shouldReceive('getCollection')->andReturn(collect());
+        $pagination->shouldReceive('total')->andReturn(0);
+        $pagination->shouldReceive('perPage')->andReturn(10);
+        $pagination->shouldReceive('currentPage')->andReturn(1);
+
+        $logic = new class($model) extends IndexLogic
+        {
+            public function run(Data $input): JsonResponse
+            {
+                // @phpstan-ignore-next-line
+                return $this->logic($input);
+            }
+
+            protected function withRelations(): array
+            {
+                return ['roles'];
+            }
+        };
+
+        $deprecations = [];
+        set_error_handler(function (int $errno, string $errstr) use (&$deprecations): bool {
+            if ($errno === E_USER_DEPRECATED) {
+                $deprecations[] = $errstr;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        try {
+            $response = $logic->run($input);
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $this->assertCount(1, $deprecations);
+        $this->assertStringContainsString('withRelations() is deprecated', $deprecations[0]);
+    }
+
+    public function test_index_logic_merges_with_and_deprecated_with_relations()
+    {
+        $input = new class extends Data
+        {
+            public int $limit = 10;
+            public int $page = 1;
+        };
+
+        $model = Mockery::mock(Model::class);
+        $queryBuilder = Mockery::mock(Builder::class);
+        $pagination = Mockery::mock(LengthAwarePaginator::class);
+
+        $model->shouldReceive('newQuery')->andReturn($queryBuilder);
+        $queryBuilder->shouldReceive('with')->with(['roles', 'profile'])->once()->andReturnSelf();
+        $queryBuilder->shouldReceive('paginate')->andReturn($pagination);
+
+        $pagination->shouldReceive('getCollection')->andReturn(collect());
+        $pagination->shouldReceive('total')->andReturn(0);
+        $pagination->shouldReceive('perPage')->andReturn(10);
+        $pagination->shouldReceive('currentPage')->andReturn(1);
+
+        $logic = new class($model) extends IndexLogic
+        {
+            public function run(Data $input): JsonResponse
+            {
+                // @phpstan-ignore-next-line
+                return $this->logic($input);
+            }
+
+            protected function with(): array
+            {
+                return ['profile'];
+            }
+
+            protected function withRelations(): array
+            {
+                return ['roles', 'profile'];
+            }
+        };
+
+        set_error_handler(fn (): bool => true);
+
+        try {
+            $response = $logic->run($input);
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertEquals(200, $response->getStatusCode());
+    }
 }

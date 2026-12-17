@@ -55,12 +55,4 @@ abstract class UpdateLogic extends Logic
 
         return $relations !== [] ? $query->with($relations) : $query;
     }
-
-    /**
-     * @return array<int, string>
-     */
-    protected function with(): array
-    {
-        return [];
-    }
 }
