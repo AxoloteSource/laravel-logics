@@ -47,11 +47,15 @@ abstract class ShowLogic extends Logic
     protected function makeQuery(): Builder
     {
         if (method_exists($this->model, 'scopeShow') || method_exists($this->model, 'show')) {
-            return $this->model->show($this->input->id);
+            $query = $this->model->show($this->input->id);
+        } else {
+            $query = $this->model->newQuery()
+                ->where('id', $this->input->id);
         }
 
-        return $this->model->newQuery()
-            ->where('id', $this->input->id);
+        $relations = $this->with();
+
+        return $relations !== [] ? $query->with($relations) : $query;
     }
 
     protected function with(): array

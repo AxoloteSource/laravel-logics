@@ -9,6 +9,7 @@ globs: app/Logics/**/*ShowLogic.php
 This guide details how to create and use `Logics` within this project's ecosystem, specifically `ShowLogic`. These components encapsulate the business logic for retrieving a single resource and are used in controllers via dependency injection.
 
 #### 1. Usage from the Controller
+
 `Logics` are injected directly into controller methods along with Data Objects.
 
 ```php
@@ -23,13 +24,18 @@ class UserController extends Controller
 ```
 
 #### 2. Logic Lifecycle
+
 The main execution flow of a `ShowLogic` follows this order:
+
 1.  `before()`: Pre-validations and finding the model by ID (default behavior).
 2.  `action()`: Business logic execution (querying the model).
 3.  `after()`: Additional logic after the record is retrieved.
 4.  `response()`: Returning the response with the resource or `HTTP 404 Not Found`.
 
+> **IMPORTANT**: Do NOT override the `action()` method when extending `ShowLogic`. The base class already handles finding the model. Declare eager-loaded relations in `with()`; override `makeQuery()` only when you need custom query constraints. Only override `action()` when extending the base `Logic` class directly.
+
 #### 3. Validations and Model Finding in `before()`
+
 By default, `ShowLogic` tries to find the model using `$this->input->id`. If not found, it returns an error with status code 404.
 
 ```php
@@ -51,18 +57,31 @@ protected function before(): bool
 }
 ```
 
-#### 4. Custom Query with `makeQuery()`
-You can customize how the record is retrieved by overriding `makeQuery()`. By default, it looks for a `scopeShow()` or `show()` method on the model, or uses `where('id', $this->input->id)`.
+#### 4. Eager Loading with `with()` and Custom Query with `makeQuery()`
+
+By default, `ShowLogic::makeQuery()` looks for a `scopeShow()` or `show()` method on the model, or uses `where('id', $this->input->id)`, and then applies the relations declared in `with()`. Declare eager-loaded relations in `with()` instead of overriding `makeQuery()` just to call `with(...)`:
+
+```php
+/**
+ * @return array<int, string>
+ */
+protected function with(): array
+{
+    return ['roles', 'profile'];
+}
+```
+
+Override `makeQuery()` only when you need custom constraints or base query logic. If you override it, call `parent::makeQuery()` so the relations declared in `with()` are preserved:
 
 ```php
 protected function makeQuery(): Builder
 {
-    // Return a Builder with eager loading or specific conditions
-    return $this->model->newQuery()->with('roles')->where('is_active', true);
+    return parent::makeQuery()->where('is_active', true);
 }
 ```
 
 #### 5. Post-Action Logic with `after()`
+
 Executed after the query has been processed.
 
 ```php
@@ -70,12 +89,13 @@ protected function after(): bool
 {
     // Additional logic, e.g., logging
     Log::info("Viewed record: " . $this->model->id);
-    
+
     return true;
 }
 ```
 
 #### 6. Response Transformation with `withResource()`
+
 Allows transforming the found model before sending it to the final response.
 
 ```php
@@ -86,6 +106,7 @@ protected function withResource(): mixed
 ```
 
 #### Full Implementation Example
+
 ```php
 class UserShowLogic extends ShowLogic
 {
@@ -103,13 +124,13 @@ class UserShowLogic extends ShowLogic
     protected function before(): bool
     {
         if (! parent::before()) return false;
-        
+
         return auth()->user()->can('view', $this->model);
     }
 
-    protected function makeQuery(): Builder
+    protected function with(): array
     {
-        return parent::makeQuery()->with(['roles', 'profile']);
+        return ['roles', 'profile'];
     }
 
     protected function withResource(): mixed
