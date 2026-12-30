@@ -19,13 +19,28 @@ abstract class Logic
 {
     use CoreLogic;
 
-    protected Data $input;
+    private array $dynamicProperties = [];
 
     protected ?Collection $response = null;
 
     public Model $model;
 
     private bool $aborted = false;
+
+    public function __set(string $name, mixed $value): void
+    {
+        $this->dynamicProperties[$name] = $value;
+    }
+
+    public function __get(string $name): mixed
+    {
+        return $this->dynamicProperties[$name] ?? null;
+    }
+
+    public function __isset(string $name): bool
+    {
+        return isset($this->dynamicProperties[$name]);
+    }
 
     abstract protected function action(): Logic;
 
