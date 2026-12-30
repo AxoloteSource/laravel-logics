@@ -2,6 +2,7 @@
 
 namespace AxoloteSource\Logics\Tests\Unit\Logics;
 
+use AxoloteSource\Logics\Data\IndexData;
 use AxoloteSource\Logics\Enums\Http;
 use AxoloteSource\Logics\ErrorContainer;
 use AxoloteSource\Logics\Logics\Logic;
@@ -11,6 +12,80 @@ use Spatie\LaravelData\Data;
 
 class LogicTest extends TestCase
 {
+    public function test_logic_subclass_can_declare_typed_input_property(): void
+    {
+        $input = new IndexData;
+
+        $logic = new class extends Logic
+        {
+            protected IndexData $input;
+
+            public ?IndexData $captured = null;
+
+            public function run(IndexData $input): JsonResponse
+            {
+                return $this->logic($input);
+            }
+
+            protected function before(): bool
+            {
+                return true;
+            }
+
+            protected function action(): Logic
+            {
+                $this->captured = $this->input;
+
+                return $this;
+            }
+
+            protected function after(): bool
+            {
+                return true;
+            }
+        };
+
+        $logic->run($input);
+
+        $this->assertSame($input, $logic->captured);
+    }
+
+    public function test_logic_without_declared_input_property_uses_dynamic_fallback(): void
+    {
+        $input = new IndexData;
+
+        $logic = new class extends Logic
+        {
+            public mixed $captured = null;
+
+            public function run(Data $input): JsonResponse
+            {
+                return $this->logic($input);
+            }
+
+            protected function before(): bool
+            {
+                return true;
+            }
+
+            protected function action(): Logic
+            {
+                $this->captured = $this->input;
+
+                return $this;
+            }
+
+            protected function after(): bool
+            {
+                return true;
+            }
+        };
+
+        $logic->run($input);
+
+        $this->assertSame($input, $logic->captured);
+    }
+
     public function test_logic_lazy_run_returns_self()
     {
         $input = new class extends Data {};
